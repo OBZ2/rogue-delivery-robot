@@ -54,6 +54,14 @@ def handle_events(events, effects, hints, audio):
             audio.play("busted" if data["reason"] == "BUSTED" else "timeup")
 
 
+def toggle_fullscreen():
+    """Toggle fullscreen; ignored if the display doesn't support it."""
+    try:
+        pygame.display.toggle_fullscreen()
+    except pygame.error:
+        pass
+
+
 def check_world_hints(world, hints):
     """Hints driven by world state, not events."""
     # Shortcut tip: a far target, and the player hasn't discovered breaking yet.
@@ -68,8 +76,13 @@ def check_world_hints(world, hints):
 
 def main():
     pygame.init()
-    screen = pygame.display.set_mode((config.SCREEN_W, config.SCREEN_H))
+    # SCALED keeps the logical 960x704 canvas and letterboxes it to any window size.
+    # RESIZABLE enables the window's native zoom / green fullscreen button.
+    screen = pygame.display.set_mode(
+        (config.SCREEN_W, config.SCREEN_H), pygame.SCALED | pygame.RESIZABLE
+    )
     pygame.display.set_caption("Rogue Delivery Robot - prototype")
+    cursor_hidden = False
     clock = pygame.time.Clock()
     renderer = Renderer(screen)
     effects = Effects()
@@ -87,7 +100,13 @@ def main():
                 pygame.quit()
                 sys.exit()
             elif event.type == pygame.KEYDOWN:
+                if event.key in (pygame.K_f, pygame.K_F11):
+                    toggle_fullscreen()
+                    continue
                 if event.key == pygame.K_ESCAPE:
+                    if pygame.display.is_fullscreen():  # first Esc leaves fullscreen
+                        toggle_fullscreen()
+                        continue
                     pygame.quit()
                     sys.exit()
                 if on_title:
@@ -108,6 +127,12 @@ def main():
                         held.append(event.key)
             elif event.type == pygame.KEYUP and event.key in held:
                 held.remove(event.key)
+
+        # Hide the cursor in fullscreen however it was entered (F key or green button).
+        want_hidden = pygame.display.is_fullscreen()
+        if want_hidden != cursor_hidden:
+            pygame.mouse.set_visible(not want_hidden)
+            cursor_hidden = want_hidden
 
         dt = min(clock.tick(config.FPS) / 1000.0, 0.1)
 

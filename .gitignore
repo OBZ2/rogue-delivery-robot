@@ -2,3 +2,10 @@
 __pycache__/
 build/
 dist/
+.DS_Store
+
+# Swift / Xcode
+ios/build/
+ios/GameCore/.build/
+ios/RogueDeliveryRobot.xcodeproj/
+*.xcuserdata/

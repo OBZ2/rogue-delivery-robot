@@ -224,7 +224,7 @@ class Renderer:
         clock_color = config.COLOR_HEAT_HOT if left <= 20 else config.COLOR_TEXT
         clock = self.font.render(f"Left {left // 60}:{left % 60:02d}", True, clock_color)
         screen.blit(clock, (config.SCREEN_W - clock.get_width() - 12, 12))
-        hint = self.font.render("WASD move  H help  Tab debug  M mute  R restart", True, DIM_TEXT)
+        hint = self.font.render("WASD move  H help  F fullscreen  Tab debug  M mute  R restart", True, DIM_TEXT)
         screen.blit(hint, (config.SCREEN_W - hint.get_width() - 12, 38))
 
     def _draw_flash(self, world):
