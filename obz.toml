@@ -1,0 +1,13 @@
+[project]
+name = "GTA-OBZ"
+id   = "AE020F5D-1FA9-479F-BB28-7DF87857D4EA"
+created = "2026-12-06T07:29:10Z"
+
+# tools installed into the container by `obz provision` (via mise)
+[tools]
+# node = "22"
+# python = "3.12"
+
+[workspace]
+[[workspace.pane]]
+type = "terminal"
