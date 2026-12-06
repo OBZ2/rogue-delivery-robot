@@ -1,0 +1,59 @@
+name: Build game
+
+# Run from the Actions tab ("Run workflow"), or push a tag like v0.1 to build.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: RogueDeliveryRobot-windows
+            output: dist/RogueDeliveryRobot.exe
+            flags: --onefile
+          - os: macos-14   # Apple Silicon
+            artifact: RogueDeliveryRobot-macos
+            output: dist/RogueDeliveryRobot.app
+            flags: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r prototype/requirements.txt pyinstaller
+
+      - name: Build
+        run: >
+          pyinstaller --noconfirm --windowed ${{ matrix.flags }}
+          --name RogueDeliveryRobot --paths prototype
+          --distpath dist --workpath build --specpath build
+          prototype/main.py
+
+      - name: Zip the macOS app
+        if: runner.os == 'macOS'
+        run: cd dist && zip -r -y RogueDeliveryRobot-macos.zip RogueDeliveryRobot.app
+
+      - name: Upload Windows build
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/RogueDeliveryRobot.exe
+
+      - name: Upload macOS build
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/RogueDeliveryRobot-macos.zip
