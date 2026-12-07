@@ -1,4 +1,5 @@
 """Pygame loop: input, update, draw. Run from this directory: python main.py"""
+import asyncio
 import sys
 
 import pygame
@@ -74,7 +75,7 @@ def check_world_hints(world, hints):
                                   "but it breaks things.")
 
 
-def main():
+async def main():
     pygame.init()
     # SCALED keeps the logical 960x704 canvas and letterboxes it to any window size.
     # RESIZABLE enables the window's native zoom / green fullscreen button.
@@ -138,6 +139,7 @@ def main():
 
         if on_title:
             renderer.draw_title()
+            await asyncio.sleep(0)  # yield to the browser (no-op on desktop)
             continue
 
         help_card = pygame.key.get_pressed()[pygame.K_h]
@@ -150,7 +152,8 @@ def main():
             effects.update(dt)
             hints.update(dt)
         renderer.draw(world, debug, effects, hints, help_card)
+        await asyncio.sleep(0)  # yield to the browser (no-op on desktop)
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
