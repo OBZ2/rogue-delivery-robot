@@ -4,6 +4,7 @@ import math
 import pygame
 
 import config
+import touch as touch_mod
 from sim.grid import Tile
 
 T = config.TILE
@@ -103,7 +104,7 @@ class Renderer:
         pygame.draw.circle(surface, (60, 40, 0), (cx, rect.bottom - 10), 1)
 
     # --- main draw -----------------------------------------------------------
-    def draw(self, world, debug=False, effects=None, hints=None, help_card=False, tutorial=None):
+    def draw(self, world, debug=False, effects=None, hints=None, help_card=False, tutorial=None, touch=None):
         screen = self.screen
         if self._grid_version != world.grid.version:
             self._rebuild_grid(world.grid)
@@ -124,18 +125,20 @@ class Renderer:
         elif hints is not None:
             self._draw_hint(hints)
         self._draw_game_over(world)
+        if touch is not None and not help_card:
+            self._draw_touch(touch)
         if help_card:
             self._draw_card("HOW TO PLAY", "Release H to continue", overlay=True)
         pygame.display.flip()
 
     def draw_title(self):
-        self._draw_card("ROGUE DELIVERY ROBOT", "Press any key to start the tutorial", overlay=False,
+        self._draw_card("ROGUE DELIVERY ROBOT", "Press any key or tap to start", overlay=False,
                         tagline="WASD or arrows to move. Hold H any time for help.")
         pygame.display.flip()
 
     def draw_ready(self):
         """Shown after the tutorial: the rules that need a real run to see."""
-        self._draw_card("READY FOR A REAL RUN?", "Press any key to start", overlay=False,
+        self._draw_card("READY FOR A REAL RUN?", "Press any key or tap to start", overlay=False,
                         tagline="Same city, no hand-holding.", rows=[
             ("goal", "Deliver as many as you can before time runs out."),
             ("heat", f"Over {config.HEAT_HOT_THRESHOLD} heat, way more cars show up."),
@@ -146,18 +149,53 @@ class Renderer:
         pygame.display.flip()
 
     def _draw_tutorial(self, tutorial):
-        """Big instruction banner at the bottom of the map."""
-        text = tutorial.text
-        panel = pygame.Surface((config.SCREEN_W - 80, 86), pygame.SRCALPHA)
+        """Instruction banner at the bottom of the map (narrow: the touch pad sits on the right)."""
+        panel = pygame.Surface((touch_mod.BANNER_W, touch_mod.BANNER_H), pygame.SRCALPHA)
         pygame.draw.rect(panel, (10, 10, 16, 235), panel.get_rect(), border_radius=12)
         pygame.draw.rect(panel, config.COLOR_GOAL, panel.get_rect(), 2, border_radius=12)
-        tag = self.font.render(f"{tutorial.label}    Enter = skip", True, DIM_TEXT)
-        panel.blit(tag, (16, 8))
-        line = self.how_font.render(text, True, config.COLOR_TEXT)
-        if line.get_width() > panel.get_width() - 32:  # long line: smaller font
-            line = self.row_font.render(text, True, config.COLOR_TEXT)
-        panel.blit(line, (16, 40))
-        self.screen.blit(panel, (40, config.SCREEN_H - panel.get_height() - 12))
+        panel.blit(self.font.render(f"{tutorial.label}    Enter = skip", True, DIM_TEXT), (16, 8))
+        skip = pygame.Rect(panel.get_width() - 100, 6, 90, 28)
+        pygame.draw.rect(panel, (60, 60, 70), skip, border_radius=6)
+        label = self.font.render("SKIP", True, config.COLOR_TEXT)
+        panel.blit(label, (skip.centerx - label.get_width() // 2, skip.centery - label.get_height() // 2))
+        y = 40
+        for line in self._wrap(tutorial.text, self.row_font, panel.get_width() - 32):
+            panel.blit(self.row_font.render(line, True, config.COLOR_TEXT), (16, y))
+            y += 26
+        self.screen.blit(panel, (40, config.SCREEN_H - touch_mod.BANNER_H - 12))
+
+    @staticmethod
+    def _wrap(text, font, width):
+        lines, cur = [], ""
+        for word in text.split():
+            trial = f"{cur} {word}".strip()
+            if font.size(trial)[0] <= width:
+                cur = trial
+            else:
+                lines.append(cur)
+                cur = word
+        return lines + [cur]
+
+    def _draw_touch(self, touch):
+        """Translucent d-pad and help button."""
+        layer = pygame.Surface((config.SCREEN_W, config.SCREEN_H), pygame.SRCALPHA)
+        arrows = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
+        for name, rect in touch.rects.items():
+            pressed = touch.direction == arrows[name]
+            pygame.draw.rect(layer, (255, 255, 255, 120 if pressed else 55), rect, border_radius=12)
+            pygame.draw.rect(layer, (255, 255, 255, 150), rect, 2, border_radius=12)
+            ux, uy = arrows[name]
+            cx, cy = rect.center
+            tip = (cx + ux * 16, cy + uy * 16)
+            a = (cx - ux * 10 - uy * 14, cy - uy * 10 - ux * 14)
+            b = (cx - ux * 10 + uy * 14, cy - uy * 10 + ux * 14)
+            pygame.draw.polygon(layer, (255, 255, 255, 220), [tip, a, b])
+        hc = touch_mod.HELP_CENTER
+        pygame.draw.circle(layer, (255, 255, 255, 120 if touch.help_held else 55), hc, touch_mod.HELP_R)
+        pygame.draw.circle(layer, (255, 255, 255, 150), hc, touch_mod.HELP_R, 2)
+        q = self.big_font.render("?", True, (255, 255, 255))
+        layer.blit(q, (hc[0] - q.get_width() // 2, hc[1] - q.get_height() // 2))
+        self.screen.blit(layer, (0, 0))
 
     # --- world layers --------------------------------------------------------
     def _draw_paths(self, world):
@@ -306,7 +344,7 @@ class Renderer:
             (self.huge_font, world.over, title_color),
             (self.big_font, f"Final score  {world.score.total}", config.COLOR_TEXT),
             (self.font, f"Deliveries {goal.deliveries}    Best {best}    Avg {avg}", config.COLOR_TEXT),
-            (self.font, "Press R to restart", (160, 160, 170)),
+            (self.font, "Press R or tap to restart", (160, 160, 170)),
         ]
         y = config.SCREEN_H // 2 - 100
         for font, text, color in lines:

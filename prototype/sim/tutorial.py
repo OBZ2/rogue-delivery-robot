@@ -11,7 +11,7 @@ CHEER_SECONDS = 1.3
 STEPS = [
     {
         "robot": (4, 4), "goal": (10, 4), "heat": 0, "cars": 0,
-        "text": "Drive to the gold circle. Use WASD or the arrow keys.",
+        "text": "Drive to the gold circle. Use WASD, the arrow keys, or the on-screen pad.",
         "cheer": "Nice! Faster deliveries score more points.",
     },
     {

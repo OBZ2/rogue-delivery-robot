@@ -11,6 +11,7 @@ from hints import Hints
 from render import Renderer
 from sim.grid import Tile
 from sim.tutorial import Tutorial
+from touch import Touch
 from sim.world import World
 
 KEY_DIRS = {
@@ -104,6 +105,7 @@ async def main():
     debug = False
     state = "title"  # title -> tutorial -> ready -> play
     tutorial = Tutorial()
+    touch = Touch()
     held = []  # movement keys in press order; the latest wins
 
     while True:
@@ -111,6 +113,27 @@ async def main():
             if event.type == pygame.QUIT:
                 pygame.quit()
                 sys.exit()
+            elif touch.handle(event):
+                if event.type == pygame.MOUSEBUTTONDOWN and not touch.on_pad:
+                    if state == "title":
+                        state = "tutorial"
+                        world = World(tutorial=True)
+                        tutorial.start(world)
+                    elif state == "ready":
+                        state = "play"
+                        world = World()
+                        effects.clear()
+                        hints.dismiss()
+                        held.clear()
+                        hints.trigger("start", "Reach the gold circle. The arrow points the way.")
+                    elif state == "tutorial" and touch.skip_tapped:
+                        tutorial.skip()
+                    elif state == "play" and world.over:
+                        world = World()
+                        effects.clear()
+                        hints.dismiss()
+                        held.clear()
+                    touch.tapped = False
             elif event.type == pygame.KEYDOWN:
                 if event.key in (pygame.K_f, pygame.K_F11):
                     toggle_fullscreen()
@@ -169,10 +192,12 @@ async def main():
             held.clear()
             continue
 
-        help_card = pygame.key.get_pressed()[pygame.K_h]
+        help_card = pygame.key.get_pressed()[pygame.K_h] or touch.help_held
         if not help_card:  # holding H pauses the game while the guide is shown
             if held:
                 world.move_robot(*KEY_DIRS[held[-1]])
+            elif touch.direction:
+                world.move_robot(*touch.direction)
             world.update(dt)
             events = world.pop_events()
             handle_events(events, effects, hints, audio, quiet=state == "tutorial")
@@ -183,7 +208,9 @@ async def main():
                 hints.update(dt)
             effects.update(dt)
         renderer.draw(world, debug, effects, hints, help_card,
-                      tutorial if state == "tutorial" else None)
+                      tutorial if state == "tutorial" else None,
+                      touch if touch.enabled else None)
+        touch.end_frame()
         await asyncio.sleep(0)  # yield to the browser (no-op on desktop)
 
 
