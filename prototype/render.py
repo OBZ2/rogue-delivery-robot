@@ -28,17 +28,25 @@ def _center(x, y):
     return (x * T + T // 2, config.HUD_H + y * T + T // 2)
 
 
-def _how_to_rows():
+def _how_to_rows(full=False):
+    """Title screen shows the short list. Hold-H shows every rule, one short line each."""
+    if not full:
+        return [
+            ("goal", "Drive to the gold circle. Faster = more points."),
+            ("walk", "Cut through parks and sidewalks to save time."),
+            ("damaged", "But they break for good, and breaking adds HEAT."),
+            ("busted", "Heat maxed out = BUSTED. Clean deliveries cool it."),
+        ]
     return [
-        ("robot", "You're the cyan robot. Move with WASD or the arrow keys."),
-        ("goal", "Reach the gold circle to deliver. Faster = more points."),
-        ("walk", "Sidewalks and parks are shortcuts, but stepping on them breaks them."),
-        ("damaged", "Broken tiles stay broken. Cars can't use broken roads, so they reroute."),
-        ("heat", f"Each new damaged area adds HEAT. Above {config.HEAT_HOT_THRESHOLD}, traffic gets heavier."),
-        ("fence", "Boxed in by cars? Walk into a yellow fence to break through."),
-        ("clean", "Clean deliveries (nothing broken) cool heat and score a bonus."),
-        ("busted", f"Heat at {config.HEAT_MAX} for {config.HEAT_CAUGHT_SECONDS:.0f}s = BUSTED. "
-                   f"Each run lasts {config.RUN_SECONDS // 60} minutes."),
+        ("robot", "You're the cyan robot. Move with WASD or arrows."),
+        ("goal", "Reach the gold circle. Faster = more points."),
+        ("walk", "Parks and sidewalks are shortcuts."),
+        ("damaged", "Shortcuts break for good. Cars must go around."),
+        ("heat", f"Each new break adds HEAT. Over {config.HEAT_HOT_THRESHOLD} = more traffic."),
+        ("fence", "Boxed in? Walk into a yellow fence to break out."),
+        ("clean", "Deliver without breaking anything: bonus, less heat."),
+        ("busted", f"Max heat for {config.HEAT_CAUGHT_SECONDS:.0f}s = BUSTED. "
+                   f"A run lasts {config.RUN_SECONDS // 60} min."),
     ]
 
 
@@ -48,6 +56,7 @@ class Renderer:
         self.font = pygame.font.SysFont(None, 24)
         self.row_font = pygame.font.SysFont(None, 27)
         self.big_font = pygame.font.SysFont(None, 40)
+        self.how_font = pygame.font.SysFont(None, 36)
         self.huge_font = pygame.font.SysFont(None, 84)
         self.grid_surface = pygame.Surface((config.SCREEN_W, config.SCREEN_H))
         self._grid_version = -1
@@ -94,7 +103,7 @@ class Renderer:
         pygame.draw.circle(surface, (60, 40, 0), (cx, rect.bottom - 10), 1)
 
     # --- main draw -----------------------------------------------------------
-    def draw(self, world, debug=False, effects=None, hints=None, help_card=False):
+    def draw(self, world, debug=False, effects=None, hints=None, help_card=False, tutorial=None):
         screen = self.screen
         if self._grid_version != world.grid.version:
             self._rebuild_grid(world.grid)
@@ -110,7 +119,9 @@ class Renderer:
         self._draw_vignette(world)
         self._draw_hud(world)
         self._draw_flash(world)
-        if hints is not None:
+        if tutorial is not None:
+            self._draw_tutorial(tutorial)
+        elif hints is not None:
             self._draw_hint(hints)
         self._draw_game_over(world)
         if help_card:
@@ -118,9 +129,35 @@ class Renderer:
         pygame.display.flip()
 
     def draw_title(self):
-        self._draw_card("ROGUE DELIVERY ROBOT", "Press any key to start", overlay=False,
-                        tagline="Take shortcuts through the city. The city reacts.")
+        self._draw_card("ROGUE DELIVERY ROBOT", "Press any key to start the tutorial", overlay=False,
+                        tagline="WASD or arrows to move. Hold H any time for help.")
         pygame.display.flip()
+
+    def draw_ready(self):
+        """Shown after the tutorial: the rules that need a real run to see."""
+        self._draw_card("READY FOR A REAL RUN?", "Press any key to start", overlay=False,
+                        tagline="Same city, no hand-holding.", rows=[
+            ("goal", "Deliver as many as you can before time runs out."),
+            ("heat", f"Over {config.HEAT_HOT_THRESHOLD} heat, way more cars show up."),
+            ("fence", "Boxed in by cars? Walk into a yellow fence."),
+            ("busted", f"Max heat for {config.HEAT_CAUGHT_SECONDS:.0f}s = BUSTED. "
+                       f"Runs last {config.RUN_SECONDS // 60} min."),
+        ])
+        pygame.display.flip()
+
+    def _draw_tutorial(self, tutorial):
+        """Big instruction banner at the bottom of the map."""
+        text = tutorial.text
+        panel = pygame.Surface((config.SCREEN_W - 80, 86), pygame.SRCALPHA)
+        pygame.draw.rect(panel, (10, 10, 16, 235), panel.get_rect(), border_radius=12)
+        pygame.draw.rect(panel, config.COLOR_GOAL, panel.get_rect(), 2, border_radius=12)
+        tag = self.font.render(f"{tutorial.label}    Enter = skip", True, DIM_TEXT)
+        panel.blit(tag, (16, 8))
+        line = self.how_font.render(text, True, config.COLOR_TEXT)
+        if line.get_width() > panel.get_width() - 32:  # long line: smaller font
+            line = self.row_font.render(text, True, config.COLOR_TEXT)
+        panel.blit(line, (16, 40))
+        self.screen.blit(panel, (40, config.SCREEN_H - panel.get_height() - 12))
 
     # --- world layers --------------------------------------------------------
     def _draw_paths(self, world):
@@ -278,7 +315,7 @@ class Renderer:
             y += label.get_height() + 14
 
     # --- guide card (title screen + hold-H overlay) ----------------------------
-    def _draw_card(self, title, footer, overlay, tagline=None):
+    def _draw_card(self, title, footer, overlay, tagline=None, rows=None):
         screen = self.screen
         if overlay:
             shade = pygame.Surface((config.SCREEN_W, config.SCREEN_H), pygame.SRCALPHA)
@@ -296,13 +333,16 @@ class Renderer:
         if tagline:
             tag = self.row_font.render(tagline, True, DIM_TEXT)
             screen.blit(tag, (config.SCREEN_W // 2 - tag.get_width() // 2, y))
-        y = 170
+        full = overlay  # hold-H card lists every rule; title stays short
+        y = 140 if full else 200
+        step = 58 if full else 90
+        font = self.row_font if full else self.how_font
 
-        for kind, text in _how_to_rows():
+        for kind, text in (rows or _how_to_rows(full)):
             icon = pygame.Rect(70, y, 34, 34)
             self._icon(kind, icon)
-            screen.blit(self.row_font.render(text, True, config.COLOR_TEXT), (124, y + 8))
-            y += 56
+            screen.blit(font.render(text, True, config.COLOR_TEXT), (124, y + 6))
+            y += step
 
         flash = 0.55 + 0.45 * math.sin(pygame.time.get_ticks() / 280)
         foot = self.big_font.render(footer, True, config.COLOR_TEXT)

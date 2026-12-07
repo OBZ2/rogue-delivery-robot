@@ -16,7 +16,8 @@ from sim.traffic import Traffic
 
 
 class World:
-    def __init__(self, seed=None):
+    def __init__(self, seed=None, tutorial=False):
+        self.tutorial = tutorial  # scripted scenes: no timer, no busting, no random goals
         self.rng = random.Random(seed)
         self.grid = Grid()
         self.robot = Robot(*config.ROBOT_START)
@@ -33,8 +34,27 @@ class World:
         self._last_reroutes = 0
         self._was_hot = False
         self._last_tick = None
-        self.traffic.populate(self.robot.pos)
-        self.goal.spawn(self.grid, self.robot.pos, self.traffic)
+        if not tutorial:
+            self.traffic.populate(self.robot.pos)
+            self.goal.spawn(self.grid, self.robot.pos, self.traffic)
+
+    def setup_scene(self, step):
+        """Tutorial: reset to a fresh city with the robot, goal, heat and cars of one step."""
+        version = self.grid.version
+        self.grid = Grid()
+        self.grid.version = version + 1  # forces the renderer to redraw the tiles
+        self.traffic = Traffic(self.grid, self.rng)
+        self._last_reroutes = 0
+        self.robot = Robot(*step["robot"])
+        self.heat = Heat()
+        self.heat.value = step["heat"]
+        self.goal.target = step["goal"]
+        self.goal.elapsed = 0.0
+        self.goal.damaged_this_delivery = False
+        self.traffic.robot_pos = self.robot.pos
+        for _ in range(step["cars"]):
+            self.traffic._spawn(self.robot.pos)
+        self.events.clear()
 
     # --- events ------------------------------------------------------------
     def emit(self, name, **data):
@@ -123,8 +143,13 @@ class World:
             self.flash = 1.0
             self.flash_clean = clean
             self.emit("delivered", x=self.robot.x, y=self.robot.y, points=points, clean=clean)
-            self.goal.spawn(self.grid, self.robot.pos, self.traffic)
+            if self.tutorial:
+                self.goal.target = None  # the tutorial places the next goal itself
+            else:
+                self.goal.spawn(self.grid, self.robot.pos, self.traffic)
 
+        if self.tutorial:
+            return  # no timer or busting while learning
         # Run end: busted (heat held at max) or out of time.
         self.run_elapsed += dt
         if self.heat.value >= config.HEAT_MAX:

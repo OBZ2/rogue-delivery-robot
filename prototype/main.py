@@ -10,6 +10,7 @@ from effects import Effects
 from hints import Hints
 from render import Renderer
 from sim.grid import Tile
+from sim.tutorial import Tutorial
 from sim.world import World
 
 KEY_DIRS = {
@@ -20,10 +21,19 @@ KEY_DIRS = {
 }
 
 
-def handle_events(events, effects, hints, audio):
+class _NoHints:
+    seen = set()
+
+    def trigger(self, *args):
+        pass
+
+
+def handle_events(events, effects, hints, audio, quiet=False):
     """Route sim events to visual effects, sounds and first-time hints."""
     for name, data in events:
         effects.handle(name, data)
+        if quiet:  # tutorial: the banner teaches, pop-up hints would fight it
+            hints = _NoHints()
 
         if name == "damage":
             audio.play("fence" if data["old"] == Tile.FENCE else "break")
@@ -92,7 +102,8 @@ async def main():
 
     world = World()
     debug = False
-    on_title = True
+    state = "title"  # title -> tutorial -> ready -> play
+    tutorial = Tutorial()
     held = []  # movement keys in press order; the latest wins
 
     while True:
@@ -110,11 +121,23 @@ async def main():
                         continue
                     pygame.quit()
                     sys.exit()
-                if on_title:
-                    on_title = False
+                if state == "title":
+                    state = "tutorial"
+                    world = World(tutorial=True)
+                    tutorial.start(world)
+                    continue
+                if state == "ready":
+                    state = "play"
+                    world = World()
+                    effects.clear()
+                    hints.dismiss()
+                    held.clear()
                     hints.trigger("start", "Reach the gold circle. The arrow points the way.")
                     continue
-                if event.key == pygame.K_r:
+                if state == "tutorial" and event.key == pygame.K_RETURN:
+                    tutorial.skip()
+                    continue
+                if event.key == pygame.K_r and state == "play":
                     world = World()
                     effects.clear()
                     hints.dismiss()
@@ -137,9 +160,13 @@ async def main():
 
         dt = min(clock.tick(config.FPS) / 1000.0, 0.1)
 
-        if on_title:
-            renderer.draw_title()
+        if state in ("title", "ready"):
+            renderer.draw_title() if state == "title" else renderer.draw_ready()
             await asyncio.sleep(0)  # yield to the browser (no-op on desktop)
+            continue
+        if state == "tutorial" and tutorial.done:
+            state = "ready"
+            held.clear()
             continue
 
         help_card = pygame.key.get_pressed()[pygame.K_h]
@@ -147,11 +174,16 @@ async def main():
             if held:
                 world.move_robot(*KEY_DIRS[held[-1]])
             world.update(dt)
-            handle_events(world.pop_events(), effects, hints, audio)
-            check_world_hints(world, hints)
+            events = world.pop_events()
+            handle_events(events, effects, hints, audio, quiet=state == "tutorial")
+            if state == "tutorial":
+                tutorial.update(dt, world, events)
+            else:
+                check_world_hints(world, hints)
+                hints.update(dt)
             effects.update(dt)
-            hints.update(dt)
-        renderer.draw(world, debug, effects, hints, help_card)
+        renderer.draw(world, debug, effects, hints, help_card,
+                      tutorial if state == "tutorial" else None)
         await asyncio.sleep(0)  # yield to the browser (no-op on desktop)
 
 
